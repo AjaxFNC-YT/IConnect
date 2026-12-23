@@ -1,0 +1,46 @@
+name: Something doesn't work
+description: Report a problem with IConnect
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: IConnect version
+      description: Shown at the bottom of the settings, or by `iconnect --version`.
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: iPhone model and iOS version
+      placeholder: iPhone 16, iOS 27.2
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Computer
+      description: Operating system, graphics card, and on Linux whether you use Wayland or X11.
+      placeholder: Ubuntu 26.04, Radeon RX 7800 XT, Wayland
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options: [USB cable, Wi-Fi, Both]
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `iconnect doctor`
+      description: Close IConnect first. Remove anything you'd rather not share, such as your phone's name.
+      render: text

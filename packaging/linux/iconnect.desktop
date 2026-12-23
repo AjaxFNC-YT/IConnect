@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=IConnect
+Comment=See and control your iPhone
+Exec=iconnect
+Icon=iconnect
+Categories=Utility;RemoteAccess;
+Keywords=iPhone;iOS;mirror;screen;phone;
+StartupWMClass=iconnect

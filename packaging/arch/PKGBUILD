@@ -1,0 +1,30 @@
+pkgname=iconnect
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="See and control your iPhone"
+arch=(x86_64)
+url="https://github.com/AjaxFNC-YT/IConnect"
+license=(GPL-3.0-or-later)
+depends=(alsa-lib ffmpeg gcc-libs glibc hicolor-icon-theme libxkbcommon usbmuxd vulkan-icd-loader)
+makedepends=(cargo clang)
+optdepends=("libxkbcommon-x11: keyboard input on X11"
+            "wayland: running on Wayland")
+options=(!lto !debug)
+
+_checkout="$startdir/../.."
+
+pkgver() {
+    sed -n 's/^version = "\(.*\)"/\1/p' "$_checkout/Cargo.toml" | head -n 1
+}
+
+build() {
+    cd "$_checkout"
+    cargo build --release --locked --target-dir "$srcdir/target"
+}
+
+package() {
+    cd "$_checkout"
+    install -Dm755 "$srcdir/target/release/iconnect" "$pkgdir/usr/bin/iconnect"
+    install -Dm644 packaging/linux/iconnect.desktop "$pkgdir/usr/share/applications/iconnect.desktop"
+    install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/iconnect.svg"
+}

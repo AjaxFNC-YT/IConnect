@@ -1,0 +1,63 @@
+[package]
+name = "iconnect"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+description = "See and control your iPhone from Linux and Windows"
+readme = "README.md"
+repository = "https://github.com/AjaxFNC-YT/IConnect"
+categories = ["gui", "multimedia::video"]
+keywords = ["iphone", "ios", "mirror", "screen", "remote"]
+
+[dependencies]
+idevice = { version = "0.1.68", default-features = false, features = [
+  "ring", "usbmuxd", "tcp", "pair", "remote_pairing", "core_device_proxy", "rsd",
+  "core_device", "display_stream", "cryptexd", "tss", "tunnel_tcp_stack", "amfi",
+  "springboardservices",
+] }
+plist = "1.8"
+uuid = { version = "1.18", features = ["v3", "v4"] }
+mdns-sd = "0.23"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "fs"] }
+
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec"] }
+cpal = "0.18"
+png = "0.18"
+
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+wgpu = "30"
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-winit = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
+egui-wgpu = { version = "0.38", default-features = false }
+arboard = { version = "3", features = ["wayland-data-control"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+
+anyhow = "1"
+thiserror = "2"
+jiff = "0.2"
+clap = { version = "4", features = ["derive"] }
+dirs = "7"
+parking_lot = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2
