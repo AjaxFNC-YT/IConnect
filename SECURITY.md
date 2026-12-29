@@ -12,6 +12,9 @@ Only the latest release gets fixes.
   *Forget Wi-Fi phones* in the settings deletes them from the computer.
 - **Settings**, with a name for this computer.
 
+While you pair over Wi-Fi, and only then, IConnect announces the computer's name on the local network and listens on TCP port
+27127. Pairing takes a new six-digit code each time, typed on the phone.
+
 IConnect has no server, no account and no usage statistics.
 
 ## What it talks to

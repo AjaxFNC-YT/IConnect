@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
 
@@ -273,9 +275,13 @@ pub struct Surface {
 }
 
 impl Surface {
-    pub fn new(window: std::sync::Arc<winit::window::Window>) -> Result<Self> {
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
-        descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    pub fn new(window: std::sync::Arc<winit::window::Window>, plain: bool) -> Result<Self> {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        if cfg!(windows) && !plain {
+            descriptor.backends = wgpu::Backends::DX12;
+            descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        }
+        let descriptor = descriptor.with_env();
         let instance = wgpu::Instance::new(descriptor);
         let size = window.inner_size();
         let surface = instance.create_surface(window).context("creating the drawing surface")?;
@@ -299,12 +305,9 @@ impl Surface {
             .or(offered.formats.first())
             .context("the graphics driver can't draw to this window")?;
         use wgpu::{CompositeAlphaMode as Alpha, PresentMode as Present};
-        let alpha_mode = *offered
-            .alpha_modes
-            .iter()
-            .find(|m| **m == Alpha::PreMultiplied)
-            .or(offered.alpha_modes.iter().find(|m| **m == Alpha::Inherit))
-            .unwrap_or(&Alpha::Auto);
+        let wanted: &[Alpha] =
+            if plain { &[Alpha::Opaque] } else { &[Alpha::PreMultiplied, Alpha::Inherit, Alpha::Opaque] };
+        let alpha_mode = *wanted.iter().find(|m| offered.alpha_modes.contains(m)).unwrap_or(&Alpha::Auto);
         let present_mode =
             if offered.present_modes.contains(&Present::Mailbox) { Present::Mailbox } else { Present::AutoVsync };
         let mut config = surface
@@ -314,7 +317,12 @@ impl Surface {
         config.alpha_mode = alpha_mode;
         config.present_mode = present_mode;
         config.desired_maximum_frame_latency = 1;
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
         surface.configure(&device, &config);
+        if let Some(error) = pollster::block_on(errors.pop()) {
+            anyhow::bail!("the graphics driver refused to draw to this window: {error}");
+        }
+        tracing::info!("window: {}x{}, {alpha_mode:?}, {present_mode:?}, {format:?}", config.width, config.height);
         let see_through = matches!(alpha_mode, Alpha::PreMultiplied | Alpha::Inherit);
         Ok(Self { surface, config, painter: Painter::new(device, queue, format), see_through })
     }
@@ -328,16 +336,16 @@ impl Surface {
         }
     }
 
-    pub fn draw(&mut self, frame: &Frame<'_>, before_present: impl FnOnce()) -> bool {
+    pub fn draw(&mut self, frame: &Frame<'_>, before_present: impl FnOnce()) -> Option<Duration> {
         use wgpu::CurrentSurfaceTexture as Current;
         let (texture, suboptimal) = match self.surface.get_current_texture() {
             Current::Success(texture) => (texture, false),
             Current::Suboptimal(texture) => (texture, true),
             Current::Outdated | Current::Lost => {
                 self.surface.configure(&self.painter.device, &self.config);
-                return false;
+                return Some(Duration::ZERO);
             }
-            Current::Timeout | Current::Occluded | Current::Validation => return true,
+            Current::Timeout | Current::Occluded | Current::Validation => return Some(Duration::from_millis(100)),
         };
         self.painter.draw(&texture.texture.create_view(&Default::default()), frame);
         before_present();
@@ -345,6 +353,6 @@ impl Surface {
         if suboptimal {
             self.surface.configure(&self.painter.device, &self.config);
         }
-        true
+        None
     }
 }

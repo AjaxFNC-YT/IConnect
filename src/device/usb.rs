@@ -46,7 +46,8 @@ pub async fn connect(computer_id: &str, report: Report<'_>) -> Result<Link, Trou
     let proxy = CoreDeviceProxy::connect(&provider).await?;
     let rsd_port = proxy.tunnel_info().server_rsd_port;
     let adapter = proxy.create_software_tunnel()?.to_async_handle();
-    let link = Link::open(phone, adapter, rsd_port, report).await?;
+    let mut link = Link::open(phone, adapter, rsd_port).await?;
+    link.get_ready(rsd_port, report).await?;
 
     if let Err(error) = wifi::prepare(&provider, &link.phone, computer_id).await {
         tracing::warn!("couldn't set up Wi-Fi: {error}");
@@ -88,7 +89,7 @@ async fn trusted(provider: &UsbmuxdProvider, report: Report<'_>) -> Result<Lockd
     Ok(lockdown)
 }
 
-async fn describe(lockdown: &mut LockdownClient, udid: &str) -> Result<Phone, Trouble> {
+pub(super) async fn describe(lockdown: &mut LockdownClient, udid: &str) -> Result<Phone, Trouble> {
     let mut text = async |key: &str| -> Result<String, IdeviceError> {
         Ok(lockdown.get_value(Some(key), None).await?.as_string().unwrap_or_default().to_owned())
     };

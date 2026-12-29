@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, FontId, Pos2, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use super::layout::{Layout, Rect};
 use crate::{
@@ -8,6 +8,7 @@ use crate::{
         Need, OLDEST_IOS, Step,
         controls::Control,
         input::{Button, Gesture, Input},
+        wifi::PAIRING_PORT,
     },
     session::Status,
 };
@@ -22,6 +23,7 @@ pub enum Action {
     Minimize,
     Close,
     Retry,
+    Pair,
     Control(Control),
     Settings,
     ForgetPhones,
@@ -307,19 +309,31 @@ fn describe(status: &Status, phone: Option<&str>) -> (String, String, bool) {
         Status::Need(need) => match need {
             Need::PlugIn => (
                 "Plug in your iPhone",
-                "Use a USB cable the first time. After that, Wi-Fi works too, as long as both are on the same network."
+                "Or connect over Wi-Fi, with both on the same network. That takes a one-time pairing, unless it was connected by cable before."
                     .into(),
                 true,
             ),
+            Need::PickComputer => (
+                "Pick this computer on your iPhone",
+                format!(
+                    "On the same Wi-Fi, open Settings > Privacy & Security > Developer Mode and tap {:?} under Other Devices.\n\nIf nothing happens, a firewall on this computer may be blocking port {PAIRING_PORT} (TCP).",
+                    crate::config::computer_name()
+                ),
+                true,
+            ),
+            Need::TypeCode(code) => {
+                let (left, right) = code.split_at_checked(3).unwrap_or((code, ""));
+                return (format!("{left} {right}"), "Type this code on your iPhone.".into(), false);
+            }
             Need::UsbService if cfg!(windows) => (
                 "Apple Devices is missing",
-                "Install Apple Devices from the Microsoft Store (or iTunes) and open it once. Windows needs it to talk to iPhones."
+                "Install Apple Devices from the Microsoft Store (or iTunes) and open it once. Windows needs it to talk to iPhones by cable."
                     .into(),
                 false,
             ),
             Need::UsbService => (
                 "usbmuxd isn't running",
-                "Linux needs it to talk to iPhones. Install the usbmuxd package, then plug the phone in again.".into(),
+                "Linux needs it to talk to iPhones by cable. Install the usbmuxd package, then plug the phone in again.".into(),
                 false,
             ),
             Need::Unlock => ("Unlock your iPhone", "Enter the passcode on the phone. This continues by itself.".into(), true),
@@ -364,15 +378,21 @@ fn message(ui: &mut egui::Ui, screen: egui::Rect, state: &State<'_>, actions: &m
         job.halign = egui::Align::Center;
         painter.layout_job(job)
     };
-    let title = text(title, 21.0, TEXT);
+    let code = matches!(state.status, Status::Need(Need::TypeCode(_)));
+    let title = text(title, if code { 44.0 } else { 21.0 }, TEXT);
     let body = text(body, 14.0, FAINT);
-    let button = matches!(state.status, Status::Need(Need::TrustDeclined) | Status::Retrying(_));
+    let button = match state.status {
+        Status::Need(Need::PlugIn | Need::UsbService) => Some(("Connect without a cable", Action::Pair)),
+        Status::Need(Need::PickComputer | Need::TypeCode(_)) => Some(("Cancel", Action::Retry)),
+        Status::Need(Need::TrustDeclined) | Status::Retrying(_) => Some(("Try again", Action::Retry)),
+        _ => None,
+    };
     let (spinner, gap) = (26.0 * zoom, 12.0 * zoom);
     let height = title.size().y
         + gap
         + body.size().y
         + if busy { spinner + 2.0 * gap } else { 0.0 }
-        + if button { 36.0 * zoom + 2.0 * gap } else { 0.0 };
+        + if button.is_some() { 36.0 * zoom + 2.0 * gap } else { 0.0 };
     let middle = screen.center().x;
     let mut y = screen.center().y - height / 2.0;
     if busy {
@@ -385,15 +405,17 @@ fn message(ui: &mut egui::Ui, screen: egui::Rect, state: &State<'_>, actions: &m
     let body_height = body.size().y;
     painter.galley(pos2(middle, y), body, FAINT);
     y += body_height + 2.0 * gap;
-    if button {
-        let rect = egui::Rect::from_center_size(pos2(middle, y + 18.0 * zoom), vec2(130.0, 36.0) * zoom);
+    if let Some((label, action)) = button {
+        let font = FontId::proportional(14.0 * zoom);
+        let label = painter.layout_no_wrap(label.into(), font, Color32::WHITE);
+        let size = vec2((label.size().x + 36.0 * zoom).max(130.0 * zoom), 36.0 * zoom);
+        let rect = egui::Rect::from_center_size(pos2(middle, y + 18.0 * zoom), size);
         let response = ui.interact(rect, ui.scope_id().with("retry"), Sense::click());
         let fill = if response.hovered() { Color32::from_rgb(60, 156, 255) } else { ACCENT };
         painter.rect_filled(rect, CornerRadius::same((18.0 * zoom) as u8), fill);
-        let font = FontId::proportional(14.0 * zoom);
-        painter.text(rect.center(), Align2::CENTER_CENTER, "Try again", font, Color32::WHITE);
+        painter.galley(rect.center() - label.size() / 2.0, label, Color32::WHITE);
         if response.clicked() {
-            actions.push(Action::Retry);
+            actions.push(action);
         }
     }
 }

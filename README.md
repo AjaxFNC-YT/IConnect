@@ -30,7 +30,7 @@ Rust. There is nothing to install on the iPhone, no jailbreak and no account.
 
 - **Live screen** at up to 60 pictures a second, decoded on the graphics card
 - **Full control** with mouse, wheel, keyboard or touchscreen, including pinch to zoom
-- **Cable or Wi-Fi.** Connect by cable once, and it works without from then on
+- **Cable or Wi-Fi,** including the first time
 - **Turns the phone** sideways and back, and the window turns with it
 - **Sound** from the iPhone on your computer
 - **Shared clipboard** for text and images, both ways
@@ -41,8 +41,8 @@ Rust. There is nothing to install on the iPhone, no jailbreak and no account.
 ## What you need
 
 - An iPhone with **iOS 27 or newer**. Older versions don't let a computer control the screen this way.
-- **Linux:** the `usbmuxd` service, which most distributions have as a package of that name.
-- **Windows:** [Apple Devices](https://apps.microsoft.com/detail/9np83lwlpz9k) from the Microsoft Store, or iTunes.
+- To use a cable on **Linux:** the `usbmuxd` service, which most distributions have as a package of that name.
+- To use a cable on **Windows:** [Apple Devices](https://apps.microsoft.com/detail/9np83lwlpz9k) from the Microsoft Store, or iTunes.
 - Internet the first time, to download Apple's developer image (about 20 MB) and have Apple sign it for your phone.
   The signing repeats after the phone restarts.
 
@@ -84,12 +84,28 @@ Everything is for 64-bit Intel and AMD computers.
 
 IConnect walks you through these and carries on by itself after each one.
 
-### Without the cable
+A phone that was connected by cable once also works over Wi-Fi from then on. With the cable plugged in, IConnect always
+uses the cable, which is the smoother of the two.
 
-That first connection also sets up Wi-Fi. Afterwards, unplug the phone and start IConnect: it finds the phone by itself
-when both are on the same network. With the cable plugged in, it always uses the cable, which is the smoother of the two.
+### Without any cable
 
-Wi-Fi stays quiet? Check that the network lets devices see each other. Guest and office networks often don't.
+The iPhone and the computer have to be on the same network.
+
+1. In IConnect, choose **Connect without a cable**, or **Pair over Wi-Fi** in the settings.
+2. On the iPhone, open **Settings > Privacy & Security > Developer Mode** and tap this computer under **Other Devices**.
+3. Type the code from IConnect into the iPhone.
+4. Turn on **Developer Mode** in the same place, if it isn't on yet. The phone restarts.
+
+If nothing happens after tapping the computer, a firewall may be in the way. On Windows, allow IConnect when asked. On
+Linux, open the port that phones use for pairing:
+
+```sh
+sudo ufw allow 27127/tcp                                                           # Ubuntu, Mint, CachyOS
+sudo firewall-cmd --add-port=27127/tcp --permanent && sudo firewall-cmd --reload   # Fedora
+```
+
+It's only needed for pairing, so you can close it again afterwards. If the computer isn't listed at all, check that the
+network lets devices see each other. Guest and office networks often don't.
 
 ## Using it
 
@@ -135,7 +151,7 @@ Close IConnect and run `iconnect doctor`. It connects step by step and prints ho
 | It keeps looking for the phone | Use a cable that carries data, and unlock the phone. On Linux, check that `usbmuxd` is installed. On Windows, open Apple Devices once. |
 | Wrong letters when typing | Match the iPhone's hardware keyboard layout to yours, see [Controls](#using-it) |
 | Glitches or a black picture | Turn off *Decode on the graphics card* in the settings |
-| Wi-Fi stopped working | *Forget Wi-Fi phones* in the settings, then connect by cable once |
+| Wi-Fi stopped working | *Forget Wi-Fi phones* in the settings, then connect by cable or pair again |
 
 Still stuck? [Open an issue](https://github.com/AjaxFNC-YT/IConnect/issues/new/choose) with what `iconnect doctor` prints.
 

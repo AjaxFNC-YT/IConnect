@@ -108,6 +108,12 @@ impl Stream {
         Ok(Self { _display: display, audio, audio_feedback, video, video_feedback })
     }
 
+    pub async fn stop_all(link: &Link) -> anyhow::Result<()> {
+        let mut display: DisplayServiceClient<Socket> = link.service().await?;
+        display.stop_media_stream().await?;
+        Ok(())
+    }
+
     pub async fn run(&self, sink: Sink<'_>) -> End {
         tokio::select! {
             end = self.run_video(&sink) => end,

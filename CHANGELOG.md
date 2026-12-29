@@ -7,7 +7,7 @@ First version.
 - Live screen at up to 60 pictures a second, decoded on the graphics card
 - Mouse, wheel, keyboard and touchscreen control
 - Sound, and a shared clipboard for text and images
-- USB, and Wi-Fi after connecting by cable once
+- USB and Wi-Fi, with pairing over either
 - Turning the phone, dark mode and text size from the computer
 - Settings for sound, scrolling, keyboard, window and connection
 - Setup program for Windows, and `.deb`, `.tar.gz` and Arch packages for Linux

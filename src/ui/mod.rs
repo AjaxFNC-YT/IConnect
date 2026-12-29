@@ -163,16 +163,25 @@ impl View {
             scale: 1.0,
         };
         let (w, h) = look.window_size(height);
-        let attributes = Window::default_attributes()
-            .with_title("IConnect")
-            .with_inner_size(LogicalSize::new(w, h))
-            .with_min_inner_size(LogicalSize::new(180.0, 220.0))
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_window_level(level(settings.always_on_top))
-            .with_window_icon(icon());
-        let window = Arc::new(events.create_window(platform(attributes)).context("opening the window")?);
-        let surface = Surface::new(window.clone())?;
+        let attributes = |plain: bool| {
+            Window::default_attributes()
+                .with_title("IConnect")
+                .with_inner_size(LogicalSize::new(w, h))
+                .with_min_inner_size(LogicalSize::new(180.0, 220.0))
+                .with_decorations(false)
+                .with_transparent(!plain)
+                .with_window_level(level(settings.always_on_top))
+                .with_window_icon(icon())
+        };
+        let open = |plain: bool| {
+            let window = events.create_window(platform(attributes(plain), plain)).context("opening the window")?;
+            let window = Arc::new(window);
+            anyhow::Ok((window.clone(), Surface::new(window, plain)?))
+        };
+        let (window, surface) = open(false).or_else(|error| {
+            tracing::warn!("no see-through window ({error:#}), trying a plain one");
+            open(true)
+        })?;
 
         let egui = egui::Context::default();
         egui.set_visuals(egui::Visuals::dark());
@@ -513,6 +522,13 @@ impl View {
             Action::Minimize => self.window.set_minimized(true),
             Action::Close => events.exit(),
             Action::Retry => self.session.restart(),
+            Action::Pair => {
+                if self.settings_open {
+                    self.settings_open = false;
+                    self.settings.save();
+                }
+                self.session.pair();
+            }
             Action::Screenshot => match self.screenshot() {
                 Ok(name) => self.notify(format!("Saved to {name}")),
                 Err(error) => self.notify(format!("Couldn't save: {error:#}")),
@@ -619,8 +635,13 @@ impl View {
             opaque: self.look.fullscreen || !self.surface.see_through,
             panels: &self.panels,
         };
-        if !self.surface.draw(&frame, || self.window.pre_present_notify()) {
-            self.window.request_redraw();
+        match self.surface.draw(&frame, || self.window.pre_present_notify()) {
+            None => {}
+            Some(Duration::ZERO) => self.window.request_redraw(),
+            Some(wait) => {
+                let at = Instant::now() + wait;
+                self.repaint_at = Some(self.repaint_at.map_or(at, |other| other.min(at)));
+            }
         }
     }
 
@@ -692,14 +713,14 @@ fn icon() -> Option<winit::window::Icon> {
 }
 
 #[cfg(target_os = "linux")]
-fn platform(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+fn platform(attributes: winit::window::WindowAttributes, _plain: bool) -> winit::window::WindowAttributes {
     use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
     let attributes = WindowAttributesExtWayland::with_name(attributes, "iconnect", "iconnect");
     WindowAttributesExtX11::with_name(attributes, "iconnect", "iconnect")
 }
 
 #[cfg(windows)]
-fn platform(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+fn platform(attributes: winit::window::WindowAttributes, plain: bool) -> winit::window::WindowAttributes {
     use winit::platform::windows::WindowAttributesExtWindows;
-    attributes.with_no_redirection_bitmap(true)
+    attributes.with_no_redirection_bitmap(!plain)
 }

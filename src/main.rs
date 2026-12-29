@@ -37,7 +37,16 @@ fn main() -> std::process::ExitCode {
     windows::use_parent_console();
     let cli = Cli::parse();
     let window = cli.command.is_none();
+    start_log(window);
+    std::panic::set_hook(Box::new(|panic| {
+        tracing::error!("{panic}");
+        #[cfg(windows)]
+        if std::thread::current().name() == Some("main") {
+            windows::show_error(&format!("IConnect ran into a problem and has to close.\n\n{panic}"));
+        }
+    }));
     let Err(error) = start(cli) else { return std::process::ExitCode::SUCCESS };
+    tracing::error!("{error:#}");
     eprintln!("{error:#}");
     #[cfg(windows)]
     if window {
@@ -65,13 +74,22 @@ mod windows {
     }
 }
 
+fn start_log(window: bool) {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "iconnect=info,error".into());
+    let log = tracing_subscriber::fmt().with_env_filter(filter);
+    if cfg!(windows) && window {
+        let folder = iconnect::config::data_dir();
+        let _ = std::fs::create_dir_all(&folder);
+        if let Ok(file) = std::fs::File::create(folder.join("log.txt")) {
+            log.with_ansi(false).with_writer(std::sync::Mutex::new(file)).init();
+            tracing::info!("IConnect {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+    }
+    log.with_writer(std::io::stderr).init();
+}
+
 fn start(cli: Cli) -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "iconnect=info,error".into()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
     match cli.command {
         None => {
             let demo = cli.demo.map(|file| std::fs::read(&file).with_context(|| format!("reading {}", file.display())));

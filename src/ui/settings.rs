@@ -109,8 +109,13 @@ fn sections(ui: &mut egui::Ui, settings: &mut Settings, info: &Info<'_>, actions
             if ui.button("Reconnect (F5)").clicked() {
                 actions.push(Action::Retry);
             }
+            if ui.button("Pair over Wi-Fi").clicked() {
+                actions.push(Action::Pair);
+            }
+        });
+        ui.horizontal(|ui| {
             let forget = ui.button("Forget Wi-Fi phones");
-            if forget.on_hover_text("They need the cable once to connect without it again").clicked() {
+            if forget.on_hover_text("They have to be paired or connected by cable again").clicked() {
                 actions.push(Action::ForgetPhones);
             }
         });

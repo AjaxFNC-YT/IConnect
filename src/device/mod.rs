@@ -25,6 +25,8 @@ pub struct Phone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Need {
     PlugIn,
+    PickComputer,
+    TypeCode(String),
     UsbService,
     Unlock,
     Trust,
@@ -90,22 +92,20 @@ pub struct Link {
 }
 
 impl Link {
-    async fn open(
-        phone: Phone,
-        mut adapter: AdapterHandle,
-        rsd_port: u16,
-        report: Report<'_>,
-    ) -> Result<Self, Trouble> {
+    async fn open(phone: Phone, mut adapter: AdapterHandle, rsd_port: u16) -> Result<Self, Trouble> {
         let services = RsdHandshake::new(adapter.connect(rsd_port).await?).await?;
-        let mut link = Self { phone, adapter, services };
-        if !link.can_mirror() {
-            image::install(&mut link, report).await?;
-            link.services = RsdHandshake::new(link.adapter.connect(rsd_port).await?).await?;
-            if !link.can_mirror() {
+        Ok(Self { phone, adapter, services })
+    }
+
+    async fn get_ready(&mut self, rsd_port: u16, report: Report<'_>) -> Result<(), Trouble> {
+        if !self.can_mirror() {
+            image::install(self, report).await?;
+            self.services = RsdHandshake::new(self.adapter.connect(rsd_port).await?).await?;
+            if !self.can_mirror() {
                 return Err(anyhow::anyhow!("the iPhone didn't start its screen service").into());
             }
         }
-        Ok(link)
+        Ok(())
     }
 
     fn can_mirror(&self) -> bool {

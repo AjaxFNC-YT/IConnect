@@ -1,26 +1,34 @@
 use std::{
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     time::Duration,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use idevice::{
     IdeviceService,
+    amfi::AmfiClient,
+    lockdown::LockdownClient,
     provider::UsbmuxdProvider,
     remote_pairing::{
-        PeerDevice, RemotePairingClient, RemotePairingLockdownService, RpPairingFile, RpPairingSocket,
-        connect_tls_psk_tunnel_native,
+        PAIRABLE_HOST_SERVICE_TYPE, PairableHost, PairableHostInfo, PeerDevice, RemotePairingClient,
+        RemotePairingLockdownService, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native,
     },
     tcp::adapter::Adapter,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{net::TcpStream, task::JoinSet, time::timeout};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    task::JoinSet,
+    time::timeout,
+};
 
-use super::{Link, Phone, Progress, Report, Step, Trouble};
+use super::{Link, Need, Phone, Progress, Report, Step, Trouble, usb};
 
 const SERVICE: &str = "_remotepairing._tcp.local.";
 const USUAL_PORTS: std::ops::RangeInclusive<u16> = 49152..=49156;
+
+pub const PAIRING_PORT: u16 = 27127;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Known {
@@ -86,6 +94,75 @@ pub async fn prepare(provider: &UsbmuxdProvider, phone: &Phone, computer_id: &st
     .save()
 }
 
+pub async fn pair(computer_id: &str, report: Report<'_>) -> Result<(), Trouble> {
+    let listener = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, PAIRING_PORT)).await {
+        Ok(listener) => listener,
+        Err(_) => TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).await?,
+    };
+    let mut host = PairableHostInfo::generate(crate::config::computer_name(), "Mac17,7");
+    let key = RpPairingFile::generate(computer_id);
+    host.identifier = key.identifier.clone();
+    let _offer = Offer::start(&host, &key.identifier, listener.local_addr()?.port())?;
+    loop {
+        report(Progress::Need(Need::PickComputer));
+        let (stream, address) = listener.accept().await?;
+        tracing::info!("a phone wants to pair");
+        let mut key = key.clone();
+        let mut conversation = PairableHost::new(RpPairingSocket::new_device(stream), host.clone());
+        let answer = conversation.accept(&mut key, |code| {
+            report(Progress::Need(Need::TypeCode(code)));
+            std::future::ready(())
+        });
+        let peer = match timeout(Duration::from_secs(180), answer).await {
+            Ok(Ok(peer)) => peer,
+            Ok(Err(error)) => {
+                tracing::warn!("pairing failed: {error}");
+                continue;
+            }
+            Err(_) => continue,
+        };
+        remember(peer, &key, address.ip())?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        return Ok(());
+    }
+}
+
+fn remember(peer: PeerDevice, key: &RpPairingFile, address: IpAddr) -> Result<()> {
+    let udid = peer.remotepairing_udid;
+    ensure!(is_udid(&udid), "the iPhone sent an odd identifier");
+    std::fs::create_dir_all(folder())?;
+    save_key(&udid, key)?;
+    Known { udid, name: peer.name, ios: String::new(), last_address: Some(address), screen: None }.save()
+}
+
+fn is_udid(text: &str) -> bool {
+    (1..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+struct Offer(mdns_sd::ServiceDaemon);
+
+impl Offer {
+    fn start(host: &PairableHostInfo, identifier: &str, port: u16) -> Result<Self> {
+        let offer = Self(mdns_sd::ServiceDaemon::new().context("announcing this computer")?);
+        offer.0.set_service_name_len_max(30)?;
+        offer.0.disable_interface(mdns_sd::IfKind::IPv6)?;
+        let details = host.mdns_txt_records(identifier);
+        let details: Vec<_> = details.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let machine = format!("iconnect-{}.local.", &identifier[..8]);
+        let service =
+            mdns_sd::ServiceInfo::new(PAIRABLE_HOST_SERVICE_TYPE, identifier, &machine, "", port, &details[..])?
+                .enable_addr_auto();
+        offer.0.register(service)?;
+        Ok(offer)
+    }
+}
+
+impl Drop for Offer {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown();
+    }
+}
+
 pub async fn connect(computer_id: &str, report: Report<'_>) -> Result<Option<Link>, Trouble> {
     let mut phones = Vec::new();
     for known in Known::all() {
@@ -132,8 +209,30 @@ pub async fn connect(computer_id: &str, report: Report<'_>) -> Result<Option<Lin
     if let Err(error) = known.save() {
         tracing::warn!("couldn't remember the phone's address: {error:#}");
     }
-    let phone = Phone { udid: known.udid, name: known.name, ios: known.ios, wireless: true, screen: known.screen };
-    Link::open(phone, adapter.to_async_handle(), rsd_port, report).await.map(Some)
+    let phone =
+        Phone { udid: known.udid.clone(), name: known.name, ios: known.ios, wireless: true, screen: known.screen };
+    let mut link = Link::open(phone, adapter.to_async_handle(), rsd_port).await?;
+    if link.phone.screen.is_none() || !link.can_mirror() {
+        let mut lockdown: LockdownClient = link.service().await?;
+        link.phone = Phone { wireless: true, ..usb::describe(&mut lockdown, &known.udid).await? };
+        let Phone { udid, name, ios, screen, .. } = link.phone.clone();
+        if let Err(error) = (Known { udid, name, ios, screen, last_address: known.last_address }).save() {
+            tracing::warn!("couldn't remember the phone: {error:#}");
+        }
+    }
+    if !link.can_mirror() {
+        developer_mode(&link).await?;
+        link.get_ready(rsd_port, report).await?;
+    }
+    Ok(Some(link))
+}
+
+async fn developer_mode(link: &Link) -> Result<(), Trouble> {
+    if link.service::<AmfiClient>().await?.get_developer_mode_status().await? {
+        return Ok(());
+    }
+    link.service::<AmfiClient>().await?.reveal_developer_mode_option_in_ui().await?;
+    Err(Trouble::Need(Need::DeveloperMode))
 }
 
 async fn dial(address: SocketAddr) -> Result<TcpStream> {
@@ -203,5 +302,18 @@ pub fn forget_all() -> Result<usize> {
         Ok(()) => Ok(count),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
         Err(e) => Err(anyhow!(e).context("removing saved phones")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifiers_from_the_network_stay_inside_the_folder() {
+        assert!(is_udid("00008140-000A1B2C3D4E5F60"));
+        for bad in ["", "../../.bashrc", "a/b", "a\\b", "C:x", "a.b"] {
+            assert!(!is_udid(bad), "{bad:?}");
+        }
     }
 }

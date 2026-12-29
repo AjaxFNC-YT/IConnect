@@ -23,7 +23,7 @@ VIAddVersionKey LegalCopyright "GPL-3.0-or-later"
 !define MUI_UNICON "..\..\assets\icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\iconnect.exe"
-!define MUI_FINISHPAGE_TEXT "IConnect also needs Apple's USB driver. If you have neither Apple Devices nor iTunes, get Apple Devices from the Microsoft Store."
+!define MUI_FINISHPAGE_TEXT "To connect by cable, IConnect needs Apple's USB driver. If you have neither Apple Devices nor iTunes, get Apple Devices from the Microsoft Store. Wi-Fi works without it."
 !define MUI_FINISHPAGE_LINK "Open Apple Devices in the Microsoft Store"
 !define MUI_FINISHPAGE_LINK_LOCATION "https://apps.microsoft.com/detail/9np83lwlpz9k"
 

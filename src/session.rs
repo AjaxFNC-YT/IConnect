@@ -29,6 +29,8 @@ use crate::{
 
 const STACK: usize = 16 << 20;
 
+const GOODBYE: Duration = Duration::from_millis(1500);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Searching,
@@ -77,6 +79,7 @@ struct Shared {
     share_clipboard: AtomicBool,
     sent_clip: Mutex<Option<Clip>>,
     restart: Notify,
+    pair: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -129,6 +132,7 @@ impl Session {
             share_clipboard: AtomicBool::new(options.share_clipboard),
             sent_clip: Mutex::default(),
             restart: Notify::new(),
+            pair: AtomicBool::new(false),
             wake: Box::new(wake),
         });
         let decoder = DecoderThread::spawn(options.software_decoding, {
@@ -223,6 +227,11 @@ impl Session {
         self.shared.share_clipboard.store(share, Ordering::Relaxed);
     }
 
+    pub fn pair(&self) {
+        self.shared.pair.store(true, Ordering::Relaxed);
+        self.shared.restart.notify_waiters();
+    }
+
     pub fn restart(&self) {
         self.shared.restart.notify_waiters();
     }
@@ -231,7 +240,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.closing.send(true);
-        let _ = self.done.recv_timeout(Duration::from_millis(700));
+        let _ = self.done.recv_timeout(Duration::from_millis(700) + GOODBYE);
     }
 }
 
@@ -260,6 +269,11 @@ impl Keeper {
                         Progress::Step(step) => Status::Working(step),
                     })
                 };
+                if shared.pair.swap(false, Ordering::Relaxed) {
+                    device::wifi::pair(&self.computer_id, &report).await?;
+                    shared.status(Status::Searching);
+                    shared.update(|news| news.notice = Some("Paired".into()));
+                }
                 device::connect(&self.computer_id, &report).await
             };
             let link = tokio::select! {
@@ -315,12 +329,21 @@ impl Keeper {
 
     async fn stay(&mut self, link: &Link, requests: &mut mpsc::UnboundedReceiver<Control>) {
         let shared = self.shared.clone();
+        let closed = self.closed.clone();
         tokio::select! {
             _ = self.mirror(link) => {}
             _ = watch_orientation(link, &shared) => {}
             _ = watch_clipboard(link, &shared) => {}
             _ = follow_controls(link, &shared, requests) => {}
             _ = shared.restart.notified() => {}
+            _ = async {
+                wait_closed(closed).await;
+                sleep(Duration::from_millis(600)).await;
+            } => {}
+        }
+        match timeout(GOODBYE, Stream::stop_all(link)).await {
+            Ok(Ok(())) => tracing::info!("stopped sharing"),
+            result => tracing::info!("couldn't tell the phone to stop sharing: {result:?}"),
         }
     }
 
