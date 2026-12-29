@@ -175,8 +175,8 @@ cargo run --release
 ```
 
 The packages come from [package.sh](packaging/linux/package.sh) and [installer.nsi](packaging/windows/installer.nsi).
-The [build workflow](.github/workflows/build.yml) shows how they are called. Pushing a tag such as `v0.1.0` makes a draft
-release with all of them.
+The [build workflow](.github/workflows/build.yml) shows how they are called. Every push to `main` that passes its checks
+replaces the [latest build](https://github.com/AjaxFNC-YT/IConnect/releases/latest) on the releases page.
 
 ## Contributing
 

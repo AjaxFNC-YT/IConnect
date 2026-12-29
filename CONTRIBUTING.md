@@ -41,6 +41,8 @@ locks held across slow work, and no queue that can grow.
 
 ## Releasing
 
+Every push to `main` updates the "Latest build" release by itself. For a numbered version:
+
 1. Set the version in `Cargo.toml` and `packaging/arch/PKGBUILD`, and date it in `CHANGELOG.md`.
 2. Tag that commit, for example `v0.1.0`, and push the tag.
 3. The build workflow makes a draft release with all packages. Try them, then publish it.
